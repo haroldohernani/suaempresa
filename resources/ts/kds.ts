@@ -61,6 +61,9 @@ interface KdsConfig {
     status_url_template: string;
     motoboy_url_template?: string;
     simular_pix_url_template: string;
+    verificar_pix_url_template?: string;
+    usa_asaas_pix?: boolean;
+    exibir_simular_pix?: boolean;
     toggle_loja_url: string;
     ultimo_id_inicial: number;
 }
@@ -99,6 +102,24 @@ document.addEventListener('DOMContentLoaded', () => {
     const bannerAudioUnlock = document.getElementById('kdsAudioUnlockBanner');
     const btnLiberarAudioAgora = document.getElementById('btnLiberarAudioAgora');
     const btnSom = document.getElementById('btnToggleSom');
+    const bannerFeedback = document.getElementById('kdsFeedbackAlerta');
+    let feedbackTimer: number | null = null;
+
+    function mostrarFeedbackKds(mensagem: string, tipo: 'success' | 'warning' | 'danger' = 'success'): void {
+        if (!bannerFeedback) return;
+        const icone =
+            tipo === 'success'
+                ? 'bi-check-circle-fill'
+                : tipo === 'warning'
+                ? 'bi-clock-history'
+                : 'bi-exclamation-triangle-fill';
+        bannerFeedback.className = `alert alert-${tipo} d-flex align-items-center gap-2 shadow-sm py-2 px-3 small`;
+        bannerFeedback.innerHTML = `<i class="bi ${icone}"></i><span>${escapeHtml(mensagem)}</span>`;
+        if (feedbackTimer) window.clearTimeout(feedbackTimer);
+        feedbackTimer = window.setTimeout(() => {
+            bannerFeedback.classList.add('d-none');
+        }, 7000);
+    }
 
     function atualizarBotaoSom(): void {
         if (!btnSom) return;
@@ -369,8 +390,18 @@ document.addEventListener('DOMContentLoaded', () => {
             `;
         }
 
+        const isPixPendente =
+            p.forma_pagamento === 'pix' && p.status_pagamento === 'pendente' && p.status !== 'cancelado';
+
+        const btnVerificarPix =
+            isPixPendente && cfg.usa_asaas_pix
+                ? `<button class="btn btn-sm btn-outline-primary w-100 mt-2 js-kds-verificar-pix" data-id="${p.id}">
+                        <i class="bi bi-arrow-repeat me-1"></i>Verificar Pix
+                   </button>`
+                : '';
+
         const btnSimularPix =
-            p.forma_pagamento === 'pix' && p.status_pagamento === 'pendente' && p.status !== 'cancelado'
+            isPixPendente && cfg.exibir_simular_pix !== false
                 ? `<button class="btn btn-sm btn-outline-success w-100 mt-2 js-kds-simular-pix" data-id="${p.id}">
                         <i class="bi bi-lightning-charge-fill me-1"></i>Simular Webhook Pix (Aprovar)
                    </button>`
@@ -457,6 +488,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="d-flex gap-2 mt-2">
                         ${acoesPrimarias}
                     </div>
+                    ${btnVerificarPix}
                     ${btnSimularPix}
                     <div class="d-flex justify-content-between gap-1 mt-2 pt-2 border-top">
                         <a href="${p.imprimir_url}" target="_blank" class="btn btn-sm btn-light border flex-fill" title="Imprimir comanda térmica 80mm/58mm">
@@ -531,6 +563,45 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (motivo === null) return;
                 btn.disabled = true;
                 await alterarStatus(id, 'cancelado', motivo);
+            });
+        });
+
+        document.querySelectorAll<HTMLButtonElement>('.js-kds-verificar-pix').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const id = btn.dataset.id!;
+                const htmlOriginal = btn.innerHTML;
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Verificando Pix...';
+                try {
+                    const template = cfg.verificar_pix_url_template || '/admin/api/pedidos/__ID__/verificar-pix';
+                    const url = template.replace('__ID__', id);
+                    const resp = await apiFetch(
+                        url,
+                        { method: 'POST' },
+                        { withCsrf: true, fallbackToken: cfg.csrf_token }
+                    );
+                    if (resp.status === 401) {
+                        window.location.href = '/login';
+                        return;
+                    }
+                    const data = await resp.json().catch(() => ({}));
+                    if (data.pago) {
+                        mostrarFeedbackKds(data.mensagem || 'Pagamento Pix confirmado no Asaas!', 'success');
+                        await buscarPedidos();
+                    } else if (resp.ok) {
+                        mostrarFeedbackKds(data.mensagem || 'Pagamento ainda não localizado no Asaas.', 'warning');
+                        btn.disabled = false;
+                        btn.innerHTML = htmlOriginal;
+                    } else {
+                        mostrarFeedbackKds(data.mensagem || 'Não foi possível consultar o Asaas agora.', 'danger');
+                        btn.disabled = false;
+                        btn.innerHTML = htmlOriginal;
+                    }
+                } catch {
+                    mostrarFeedbackKds('Erro de conexão ao verificar o Pix no Asaas.', 'danger');
+                    btn.disabled = false;
+                    btn.innerHTML = htmlOriginal;
+                }
             });
         });
 

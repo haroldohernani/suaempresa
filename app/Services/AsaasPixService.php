@@ -102,6 +102,113 @@ class AsaasPixService implements PaymentGatewayInterface
         ];
     }
 
+    public function estaAtivo(): bool
+    {
+        return strtolower((string) config('services.pix.driver', 'brcode')) === 'asaas'
+            && trim((string) config('services.asaas.api_key', '')) !== '';
+    }
+
+    /**
+     * Consulta na API v3 do Asaas (GET /payments) se um pedido Pix já teve pagamento recebido/confirmado.
+     * Usado como rede de segurança na reconciliação automática e no botão "Verificar Pix" do KDS.
+     *
+     * @return array{ok: bool, pago: bool, status: string, payment_id: ?string, pix_qr_code_id: ?string, mensagem: string}
+     */
+    public function consultarPagamentoRecebido(Pedido $pedido): array
+    {
+        $apiKey = trim((string) config('services.asaas.api_key', ''));
+
+        if ($apiKey === '') {
+            return [
+                'ok' => false,
+                'pago' => false,
+                'status' => 'ERROR',
+                'payment_id' => null,
+                'pix_qr_code_id' => $pedido->ped_pix_txid,
+                'mensagem' => 'Chave de API do Asaas não configurada.',
+            ];
+        }
+
+        try {
+            $response = $this->client($apiKey)->get('/payments', [
+                'externalReference' => $pedido->ped_codigo,
+                'billingType' => 'PIX',
+                'limit' => 5,
+            ]);
+        } catch (Throwable $e) {
+            Log::warning('AsaasPixService: erro de rede ao consultar pagamento Pix.', [
+                'pedido' => $pedido->ped_codigo,
+                'erro' => $e->getMessage(),
+            ]);
+
+            return [
+                'ok' => false,
+                'pago' => false,
+                'status' => 'ERROR',
+                'payment_id' => null,
+                'pix_qr_code_id' => $pedido->ped_pix_txid,
+                'mensagem' => 'Não foi possível conectar ao Asaas para verificar o pagamento.',
+            ];
+        }
+
+        if (! $response->successful()) {
+            Log::warning('AsaasPixService: API Asaas retornou erro na consulta de pagamento Pix.', [
+                'pedido' => $pedido->ped_codigo,
+                'status' => $response->status(),
+                'body' => $response->body(),
+            ]);
+
+            return [
+                'ok' => false,
+                'pago' => false,
+                'status' => 'ERROR',
+                'payment_id' => null,
+                'pix_qr_code_id' => $pedido->ped_pix_txid,
+                'mensagem' => "O Asaas retornou HTTP {$response->status()} ao consultar o pagamento.",
+            ];
+        }
+
+        $lista = $response->json('data', []);
+        if (is_array($lista)) {
+            foreach ($lista as $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+
+                $statusItem = strtoupper((string) ($item['status'] ?? ''));
+                if (! in_array($statusItem, ['RECEIVED', 'CONFIRMED'], true)) {
+                    continue;
+                }
+
+                $extRef = trim((string) ($item['externalReference'] ?? ''));
+                $qrId = trim((string) ($item['pixQrCodeId'] ?? ''));
+
+                $corresponde = ($extRef !== '' && $extRef === $pedido->ped_codigo)
+                    || ($qrId !== '' && $pedido->ped_pix_txid && $qrId === $pedido->ped_pix_txid);
+
+                if ($corresponde) {
+                    return [
+                        'ok' => true,
+                        'pago' => true,
+                        'status' => $statusItem,
+                        'payment_id' => isset($item['id']) ? (string) $item['id'] : null,
+                        'pix_qr_code_id' => $qrId !== '' ? $qrId : $pedido->ped_pix_txid,
+                        'mensagem' => "Pagamento Pix confirmado no Asaas para #{$pedido->ped_codigo}!",
+                    ];
+                }
+            }
+        }
+
+        return [
+            'ok' => true,
+            'pago' => false,
+            'status' => 'PENDING',
+            'payment_id' => null,
+            'pix_qr_code_id' => $pedido->ped_pix_txid,
+            'mensagem' => "Nenhum pagamento Pix recebido encontrado no Asaas ainda para #{$pedido->ped_codigo}.",
+        ];
+    }
+
     public function validarWebhook(?string $secretHeader): bool
     {
         $configured = trim((string) config('services.asaas.webhook_token', ''));

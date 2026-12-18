@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Motoboy;
 use App\Models\Pedido;
+use App\Services\AsaasPixService;
 use App\Services\LojaContext;
 use App\Services\OrderService;
 use Illuminate\Http\JsonResponse;
@@ -207,6 +208,69 @@ class KdsController extends Controller
             'ok' => true,
             'mensagem' => "Pix confirmado via webhook para #{$atualizado->ped_codigo}.",
             'status_pagamento' => $atualizado->ped_status_pagamento,
+        ]);
+    }
+
+    public function verificarPix(Pedido $pedido, AsaasPixService $asaas, OrderService $orderService): JsonResponse
+    {
+        $loja = $this->lojaContext->adminLoja();
+        abort_unless((int) $pedido->ped_loja_id === (int) $loja->id, 404);
+
+        if ($pedido->ped_forma_pagamento !== 'pix') {
+            return response()->json(['ok' => false, 'pago' => false, 'mensagem' => 'Este pedido não é via Pix.'], 422);
+        }
+
+        if ($pedido->ped_status === Pedido::STATUS_CANCELADO) {
+            return response()->json(['ok' => false, 'pago' => false, 'mensagem' => 'Este pedido está cancelado.'], 422);
+        }
+
+        if ($pedido->ped_status_pagamento === 'pago') {
+            return response()->json([
+                'ok' => true,
+                'pago' => true,
+                'status_pagamento' => 'pago',
+                'mensagem' => "O pedido #{$pedido->ped_codigo} já está confirmado como Pago.",
+            ]);
+        }
+
+        if (! $asaas->estaAtivo()) {
+            return response()->json([
+                'ok' => false,
+                'pago' => false,
+                'mensagem' => 'A consulta automática está disponível apenas quando PIX_DRIVER=asaas estiver ativo.',
+            ], 422);
+        }
+
+        $resultado = $asaas->consultarPagamentoRecebido($pedido);
+
+        if (! $resultado['ok']) {
+            return response()->json([
+                'ok' => false,
+                'pago' => false,
+                'status_pagamento' => $pedido->ped_status_pagamento,
+                'mensagem' => $resultado['mensagem'],
+            ], 502);
+        }
+
+        if ($resultado['pago']) {
+            $atualizado = $orderService->confirmarPagamentoPixPorReferencia(
+                $resultado['pix_qr_code_id'] ?: $pedido->ped_pix_txid,
+                $pedido->ped_codigo
+            );
+
+            return response()->json([
+                'ok' => true,
+                'pago' => true,
+                'status_pagamento' => $atualizado?->ped_status_pagamento ?? 'pago',
+                'mensagem' => $resultado['mensagem'],
+            ]);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'pago' => false,
+            'status_pagamento' => $pedido->ped_status_pagamento,
+            'mensagem' => $resultado['mensagem'],
         ]);
     }
 

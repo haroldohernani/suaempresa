@@ -45,6 +45,7 @@ Route::middleware(['auth', 'active.user'])->prefix('admin')->name('admin.')->gro
     Route::patch('/api/pedidos/{pedido}/status', [KdsController::class, 'atualizarStatus'])->name('api.pedidos.status');
     Route::patch('/api/pedidos/{pedido}/motoboy', [KdsController::class, 'atribuirMotoboy'])->name('api.pedidos.motoboy');
     Route::post('/api/pedidos/{pedido}/simular-pix', [KdsController::class, 'simularPix'])->name('api.pedidos.simular_pix');
+    Route::post('/api/pedidos/{pedido}/verificar-pix', [KdsController::class, 'verificarPix'])->name('api.pedidos.verificar_pix');
     Route::get('/pedidos/{pedido}/imprimir', [KdsController::class, 'imprimirComanda'])->name('pedidos.imprimir');
     // Permissão controlada em User::podeAlterarStatusLoja() (hoje Administrador e Atendente)
     Route::post('/api/loja/toggle-aberta', [OperacaoController::class, 'toggleAberta'])->name('api.loja.toggle');

@@ -47,6 +47,8 @@
         <strong>Novo pedido recebido!</strong> Confira a coluna "Novos" abaixo.
     </div>
 
+    <div id="kdsFeedbackAlerta" class="alert d-flex align-items-center gap-2 shadow-sm d-none py-2 px-3 small" role="status"></div>
+
     <div class="row g-3">
         {{-- Coluna 1: Novos --}}
         <div class="col-12 col-md-6 col-xl-3">
@@ -130,12 +132,18 @@
 
 @push('scripts')
     @php
+        $usaAsaasPix = strtolower((string) config('services.pix.driver', 'brcode')) === 'asaas';
+        $asaasProducao = $usaAsaasPix && strtolower((string) config('services.asaas.env', 'sandbox')) === 'production';
+
         $kdsConfig = [
             'csrf_token' => csrf_token(),
             'poll_url' => route('admin.api.pedidos.poll', [], false),
             'status_url_template' => '/admin/api/pedidos/__ID__/status',
             'motoboy_url_template' => '/admin/api/pedidos/__ID__/motoboy',
             'simular_pix_url_template' => '/admin/api/pedidos/__ID__/simular-pix',
+            'verificar_pix_url_template' => '/admin/api/pedidos/__ID__/verificar-pix',
+            'usa_asaas_pix' => $usaAsaasPix,
+            'exibir_simular_pix' => ! $asaasProducao,
             'toggle_loja_url' => route('admin.api.loja.toggle', [], false),
             'ultimo_id_inicial' => $ultimoId,
         ];

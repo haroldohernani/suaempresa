@@ -1,4 +1,4 @@
-# Guia Completo Passo a Passo — Deploy na VPS Hostinger (`h3.app.br`)
+# Guia Completo Passo a Passo — Deploy na VPS Hostinger (`suaempresa.h3.app.br`)
 
 Este guia foi escrito de forma **didática e autoexplicativa** para você subir o sistema **Empório & Adega Express (Multi-Loja + WhatsApp)** do seu computador local para a **VPS da Hostinger**, mesmo sendo iniciante em Linux/Docker.
 
@@ -10,7 +10,7 @@ Pense na sua VPS como um prédio onde cada **container Docker** é uma sala espe
 
 | Container | Papel na prática |
 |---|---|
-| `docker-flex-caddy-1` | **Porteiro HTTPS**: recebe quem acessa `https://h3.app.br`, cuida do cadeado SSL automático e encaminha para o PHP |
+| `docker-flex-caddy-1` | **Porteiro HTTPS**: recebe quem acessa `https://suaempresa.h3.app.br`, cuida do cadeado SSL automático e encaminha para o PHP |
 | `flex-php8` | **Motor do sistema (Laravel)**: executa o site, o KDS, a fila do WhatsApp e o agendador |
 | `flex-mariadb` | **Banco de dados do sistema**: guarda lojas, produtos, clientes, pedidos, bairros, cupons, motoboys e usuários |
 | `evolution_api` | **Servidor de WhatsApp (Baileys)**: dispara as mensagens automáticas dos pedidos |
@@ -25,14 +25,14 @@ Pense na sua VPS como um prédio onde cada **container Docker** é uma sala espe
 
 ---
 
-## Pré-requisito — Apontar o Domínio `h3.app.br` para a VPS
+## Pré-requisito — Apontar o Subdomínio `suaempresa.h3.app.br` para a VPS
 
 No painel de DNS do seu domínio (`h3.app.br`), garanta que existe um registro tipo **`A`**:
-- **Nome / Host:** `@` (e opcionalmente `www`)
+- **Nome / Host:** `suaempresa`
 - **Valor / Aponta para:** IP público da sua VPS Hostinger
 - **TTL:** padrão (ex.: 300 ou 3600)
 
-> Se no futuro você quiser usar um subdomínio (ex.: `pedidos.h3.app.br`), basta criar o registro `A` com nome `pedidos` e trocar `h3.app.br` por `pedidos.h3.app.br` nos passos abaixo.
+> Se no futuro você quiser usar outro subdomínio (ex.: `pedidos.h3.app.br`), basta criar o registro `A` correspondente e ajustar o `Caddyfile`, o `APP_URL` e a URL do Webhook no Asaas.
 
 ---
 
@@ -128,7 +128,7 @@ APP_ENV=production
 APP_KEY=
 APP_DEBUG=false
 APP_TIMEZONE=America/Sao_Paulo
-APP_URL=https://h3.app.br
+APP_URL=https://suaempresa.h3.app.br
 
 APP_LOCALE=pt_BR
 APP_FALLBACK_LOCALE=pt_BR
@@ -204,17 +204,17 @@ docker exec -w /var/www/suaempresa flex-php8 sh -c "chown -R www-data:www-data s
 docker exec -w /var/www/suaempresa flex-php8 php artisan optimize
 ```
 
-> **Atenção:** o comando `php artisan db:seed --force` cria o usuário inicial `admin@emporioexpress.com.br` (`admin123`) e a loja inicial. **Assim que fizer o primeiro login em `https://h3.app.br/login`, vá em `Operação → Usuários & Permissões` e troque imediatamente a senha padrão do Administrador (e do Atendente)!**
+> **Atenção:** o comando `php artisan db:seed --force` cria o usuário inicial `admin@emporioexpress.com.br` (`admin123`) e a loja inicial. **Assim que fizer o primeiro login em `https://suaempresa.h3.app.br/login`, vá em `Operação → Usuários & Permissões` e troque imediatamente a senha padrão do Administrador (e do Atendente)!**
 > Em produção (`APP_ENV=production`), a tela `/login` já abre com e-mail e senha vazios por segurança.
 
 ---
 
-## Etapa 5 — Configurar o domínio `h3.app.br` no Caddy (`docker-flex-caddy-1`)
+## Etapa 5 — Configurar o subdomínio `suaempresa.h3.app.br` no Caddy (`docker-flex-caddy-1`)
 
 Abra o arquivo `Caddyfile` usado pelo seu container `docker-flex-caddy-1` e adicione o bloco abaixo apontando para a pasta **`public`** do Laravel (ajuste `/var/www/suaempresa/public` se o mapeamento interno do seu Caddy/PHP usar outro prefixo):
 
 ```caddy
-h3.app.br {
+suaempresa.h3.app.br {
     root * /var/www/suaempresa/public
     encode gzip zstd
 
@@ -234,7 +234,7 @@ Depois recarregue o Caddy **sem derrubar** outros sites que já rodam na VPS:
 docker exec docker-flex-caddy-1 caddy reload --config /etc/caddy/Caddyfile
 ```
 
-Teste no navegador: acesse **`https://h3.app.br`**. O Caddy gera o certificado SSL (cadeado HTTPS) automaticamente em poucos segundos!
+Teste no navegador: acesse **`https://suaempresa.h3.app.br`**. O Caddy gera o certificado SSL (cadeado HTTPS) automaticamente em poucos segundos!
 
 > **Por que HTTPS funciona sem erro de login/CSRF?**
 > Já ativamos `$middleware->trustProxies(at: '*')` em `bootstrap/app.php` para que o Laravel reconheça automaticamente que está atrás do Caddy em HTTPS.
@@ -355,7 +355,7 @@ crontab -e
 Adicione estas 2 linhas no final (ajuste `/var/www/suaempresa` e a senha do MariaDB):
 
 ```cron
-# 1. Scheduler do Laravel (verifica conexão do WhatsApp a cada 5 minutos)
+# 1. Scheduler do Laravel (reconciliação Pix Asaas a cada 1 min + saúde WhatsApp a cada 5 min)
 * * * * * docker exec -w /var/www/suaempresa flex-php8 php artisan schedule:run >> /dev/null 2>&1
 
 # 2. Backup diário do banco pedidosonline às 03:00 (mantém últimos 7 dias)
@@ -400,10 +400,10 @@ Sempre que você fizer uma nova alteração ou melhoria aqui no seu computador:
 
 ## Checklist Final Pós-Deploy
 
-- [ ] `https://h3.app.br` abre com cadeado HTTPS e cardápio estilizado (CSS/JS carregando)
-- [ ] `https://h3.app.br/login` abre com campos **vazios** (sem senha pré-preenchida)
+- [ ] `https://suaempresa.h3.app.br` abre com cadeado HTTPS e cardápio estilizado (CSS/JS carregando)
+- [ ] `https://suaempresa.h3.app.br/login` abre com campos **vazios** (sem senha pré-preenchida)
 - [ ] Senha padrão do Administrador (`admin123`) e do Atendente (`atendente123`) alteradas em **Operação → Usuários**
 - [ ] Upload de foto/logo testado (confirma `storage:link` e permissões `www-data`)
 - [ ] `whatsapp:check-connection` retorna **`Instância 'pedidos_prod': CONECTADA`**
-- [ ] Pedido de teste feito em `https://h3.app.br`: aparece no KDS com **Som Ativo** e dispara a mensagem completa (com itens + 2ª mensagem Pix Copia e Cola) no WhatsApp
-- [ ] **Lembrete futuro (Pix Real):** o botão *"Simular Confirmação Pix (Webhook Demo)"* foi mantido na tela de acompanhamento conforme sua orientação; assim que integrar o webhook oficial do seu banco/PSP, recomenda-se desativar esse botão demo e configurar `PIX_WEBHOOK_SECRET` no `.env`.
+- [ ] Pedido de teste feito em `https://suaempresa.h3.app.br`: aparece no KDS com **Som Ativo** e dispara a mensagem completa (com itens + 2ª mensagem Pix Copia e Cola) no WhatsApp
+- [ ] Webhook Asaas apontando para `https://suaempresa.h3.app.br/api/webhooks/asaas` (detalhes completos em `Pix.md`).

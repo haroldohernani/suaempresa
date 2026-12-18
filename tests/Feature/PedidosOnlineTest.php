@@ -1321,4 +1321,95 @@ class PedidosOnlineTest extends TestCase
             ->assertOk()
             ->assertDontSee('btnSimularWebhookPix');
     }
+
+    public function test_reconciliacao_automatica_e_botao_verificar_pix_no_kds(): void
+    {
+        config([
+            'services.pix.driver' => 'asaas',
+            'services.asaas.env' => 'production',
+            'services.asaas.api_key' => '$aact_prod_teste_reconciliacao',
+            'services.asaas.pix_address_key' => 'evp-prod-123',
+        ]);
+
+        $admin = User::where('email', 'admin@emporioexpress.com.br')->firstOrFail();
+        $pedidoKds = Pedido::where('ped_forma_pagamento', 'pix')
+            ->where('ped_status_pagamento', 'pendente')
+            ->firstOrFail();
+
+        // Cria um 2º pedido Pix pendente para testar o comando agendado pix:reconciliar-asaas
+        $pedidoCron = Pedido::create([
+            'ped_loja_id' => $pedidoKds->ped_loja_id,
+            'ped_codigo' => 'PED-RECON01',
+            'ped_token_rastreio' => 'token-recon-01',
+            'ped_cliente_nome' => 'Cliente Reconciliacao',
+            'ped_cliente_whatsapp' => '92981614980',
+            'ped_tipo_entrega' => 'retirada',
+            'ped_forma_pagamento' => 'pix',
+            'ped_status_pagamento' => 'pendente',
+            'ped_status' => Pedido::STATUS_NOVO,
+            'ped_subtotal' => 25.00,
+            'ped_desconto' => 0,
+            'ped_taxa_entrega' => 0,
+            'ped_total' => 25.00,
+            'ped_pix_txid' => 'ASAASQR_RECON_01',
+            'ped_pix_payload' => '000201010212RECON',
+        ]);
+
+        // 1. KDS em produção Asaas habilita "Verificar Pix" e oculta "Simular Webhook Pix"
+        $this->actingAs($admin)
+            ->get('/admin/kds')
+            ->assertOk()
+            ->assertSee('"usa_asaas_pix":true', false)
+            ->assertSee('"exibir_simular_pix":false', false);
+
+        // 2. Botão "Verificar Pix no Asaas" -> 1ª consulta ainda pendente; 2ª consulta pago (RECEIVED)
+        Http::fake([
+            'https://api.asaas.com/v3/payments*' => Http::sequence()
+                ->push(['data' => []], 200)
+                ->push([
+                    'data' => [
+                        [
+                            'id' => 'pay_kds_001',
+                            'status' => 'RECEIVED',
+                            'billingType' => 'PIX',
+                            'pixQrCodeId' => $pedidoKds->ped_pix_txid,
+                            'externalReference' => $pedidoKds->ped_codigo,
+                        ],
+                    ],
+                ], 200)
+                ->push([
+                    'data' => [
+                        [
+                            'id' => 'pay_cron_002',
+                            'status' => 'CONFIRMED',
+                            'billingType' => 'PIX',
+                            'pixQrCodeId' => $pedidoCron->ped_pix_txid,
+                            'externalReference' => $pedidoCron->ped_codigo,
+                        ],
+                    ],
+                ], 200),
+        ]);
+
+        // 2a. Ainda não pago no Asaas
+        $this->actingAs($admin)
+            ->postJson("/admin/api/pedidos/{$pedidoKds->id}/verificar-pix")
+            ->assertOk()
+            ->assertJson(['ok' => true, 'pago' => false, 'status_pagamento' => 'pendente']);
+        $this->assertEquals('pendente', $pedidoKds->fresh()->ped_status_pagamento);
+
+        // 2b. Pago no Asaas -> confirma imediatamente
+        $this->actingAs($admin)
+            ->postJson("/admin/api/pedidos/{$pedidoKds->id}/verificar-pix")
+            ->assertOk()
+            ->assertJson(['ok' => true, 'pago' => true, 'status_pagamento' => 'pago']);
+        $this->assertEquals('pago', $pedidoKds->fresh()->ped_status_pagamento);
+        $this->assertNotNull($pedidoKds->fresh()->ped_pago_em);
+
+        // 3. Comando agendado pix:reconciliar-asaas confirma o pedido pendente restante
+        $this->artisan('pix:reconciliar-asaas')
+            ->assertExitCode(0);
+
+        $this->assertEquals('pago', $pedidoCron->fresh()->ped_status_pagamento);
+        $this->assertNotNull($pedidoCron->fresh()->ped_pago_em);
+    }
 }

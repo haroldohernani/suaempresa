@@ -561,4 +561,11 @@ No sandbox da asaas Webhook:
    - Atualizado `Pix.md` (Seção 3.1) com o guia passo a passo completo para simular uma venda e validar a baixa automática via Webhook no Sandbox (local e VPS `h3.app.br`).
    - Executado teste real ponta a ponta contra `https://api-sandbox.asaas.com/v3/pix/qrCodes/static`: gerado o pedido `#PED-OLQZU` (R$ 0,20) com TXID oficial do Asaas (`HAROLDOH00000002701583ASA`) e EMV Pix Copia e Cola real, validado bloqueio de token inválido no Webhook (`HTTP 401`) e validada baixa automática via `POST /api/webhooks/asaas` (`PAYMENT_RECEIVED` → `HTTP 200`, `pendente` → `pago`).
 
+2. **Reconciliação Automática Asaas Pix + Botão "Verificar Pix" no KDS + Ajuste URL `suaempresa.h3.app.br`:**
+   - Adicionados `AsaasPixService::estaAtivo()` e `AsaasPixService::consultarPagamentoRecebido(Pedido $pedido)` em `app/Services/AsaasPixService.php` (consulta oficial `GET /v3/payments?externalReference={ped_codigo}&billingType=PIX` validando status `RECEIVED`/`CONFIRMED`).
+   - Criado comando agendado `pix:reconciliar-asaas` em `routes/console.php` rodando a cada 1 minuto (`->everyMinute()->withoutOverlapping()`) como rede de segurança caso algum Webhook falhe por instabilidade temporária.
+   - Adicionada rota `POST /admin/api/pedidos/{pedido}/verificar-pix` (`routes/web.php`), action `KdsController::verificarPix()` (com isolamento Multi-Loja) e botão **"Verificar Pix"** no card do KDS (`resources/views/admin/kds.blade.php` + `resources/ts/kds.ts`, ocultando o botão demo de simulação em `ASAAS_ENV=production`).
+   - Atualizados `Pix.md` e `vps.md` trocando `h3.app.br` pelo subdomínio real do Caddy (`suaempresa.h3.app.br`) e documentando a reconciliação automática e o diagnóstico do erro `525` Cloudflare/Caddy.
+   - Adicionado teste automatizado em `tests/Feature/PedidosOnlineTest.php` cobrindo `pix:reconciliar-asaas` e `POST /admin/api/pedidos/{pedido}/verificar-pix`.
+
 << 17/12/2026 fim da alteração >>
