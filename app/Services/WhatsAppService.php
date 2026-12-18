@@ -42,8 +42,7 @@ class WhatsAppService
     public function isEnabled(): bool
     {
         return (bool) config('services.whatsapp.enabled', false)
-            && $this->baseUrl !== ''
-            && filter_var($this->baseUrl, FILTER_VALIDATE_URL) !== false
+            && $this->urlValida($this->baseUrl)
             && $this->apiKey !== ''
             && $this->instance !== '';
     }
@@ -338,6 +337,15 @@ class WhatsAppService
         }
 
         return rtrim($rawUrl, '/');
+    }
+
+    /**
+     * Valida URLs HTTP/HTTPS aceitando hostnames internos Docker com underscore (ex.: http://evolution_api:8080),
+     * já que `FILTER_VALIDATE_URL` do PHP rejeita underscore no host.
+     */
+    private function urlValida(string $url): bool
+    {
+        return $url !== '' && preg_match('/^https?:\/\/[a-z0-9._-]+(:\d+)?(\/.*)?$/i', $url) === 1;
     }
 
     private function extrairNumeroLimpo(string $jidOuNumero): string

@@ -138,16 +138,26 @@
                                 <div class="input-group input-group-sm mb-2">
                                     <input type="text" id="pixCopiaColaInput" class="form-control font-monospace" value="{{ $pedido->ped_pix_payload }}" readonly>
                                 </div>
+                                @php
+                                    $asaasProducaoAtivo = config('services.pix.driver') === 'asaas'
+                                        && config('services.asaas.env') === 'production';
+                                @endphp
                                 <div class="d-grid gap-2">
                                     <button type="button" id="btnCopiarPix" class="btn btn-primary fw-semibold">
                                         <i class="bi bi-clipboard-check me-1"></i>Copiar código Pix
                                     </button>
-                                    <button type="button" id="btnSimularWebhookPix" class="btn btn-outline-success btn-sm fw-semibold">
-                                        <i class="bi bi-lightning-charge-fill me-1"></i>Simular Confirmação Pix (Webhook Demo)
-                                    </button>
+                                    @unless ($asaasProducaoAtivo)
+                                        <button type="button" id="btnSimularWebhookPix" class="btn btn-outline-success btn-sm fw-semibold">
+                                            <i class="bi bi-lightning-charge-fill me-1"></i>Simular Confirmação Pix (Webhook Demo)
+                                        </button>
+                                    @endunless
                                 </div>
                                 <div class="small text-muted mt-2">
-                                    <strong>TXID:</strong> <code>{{ $pedido->ped_pix_txid }}</code> • Chave: <code>{{ $loja->col_pix_chave }}</code>
+                                    @if (config('services.pix.driver') === 'asaas')
+                                        <strong>Pix Automático (Asaas)</strong> • Expira em {{ (int) round(((int) config('services.asaas.expiration_seconds', 1800)) / 60) }} min • Ref: <code>{{ $pedido->ped_codigo }}</code>
+                                    @else
+                                        <strong>TXID:</strong> <code>{{ $pedido->ped_pix_txid }}</code> • Chave: <code>{{ $loja->col_pix_chave }}</code>
+                                    @endif
                                 </div>
                             </div>
                         </div>

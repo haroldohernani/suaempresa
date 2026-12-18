@@ -31,8 +31,22 @@ return [
         ],
     ],
 
+    'pix' => [
+        'driver' => env('PIX_DRIVER', 'brcode'), // brcode | asaas
+    ],
+
     'pix_webhook' => [
         'secret' => env('PIX_WEBHOOK_SECRET'),
+    ],
+
+    'asaas' => [
+        'env' => env('ASAAS_ENV', 'sandbox'), // sandbox | production
+        'base_url' => env('ASAAS_BASE_URL'),
+        'api_key' => env('ASAAS_API_KEY'),
+        'webhook_token' => env('ASAAS_WEBHOOK_TOKEN'),
+        'pix_address_key' => env('ASAAS_PIX_ADDRESS_KEY'),
+        'expiration_seconds' => (int) env('ASAAS_PIX_EXPIRATION_SECONDS', 1800),
+        'timeout' => (int) env('ASAAS_TIMEOUT', 15),
     ],
 
     'whatsapp' => [

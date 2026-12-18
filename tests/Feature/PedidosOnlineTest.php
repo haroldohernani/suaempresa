@@ -1213,10 +1213,16 @@ class PedidosOnlineTest extends TestCase
                 && ! str_contains((string) $request['text'], 'Itens do pedido:');
         });
 
-        // 4. Suporte multi-instância via forInstance()
+        // 4. Suporte multi-instância via forInstance() e aceitação de hostname Docker com underscore (evolution_api)
         $serviceLoja2 = $service->forInstance('pizzaria_prod');
         $this->assertEquals('pizzaria_prod', $serviceLoja2->getInstance());
         $this->assertEquals('pedidos_dev', $service->getInstance());
+
+        $serviceDockerUnderscore = new WhatsAppService('http://evolution_api:8080', 'segredo-evo', 'pedidos_prod');
+        $this->assertTrue($serviceDockerUnderscore->isEnabled());
+
+        $serviceUrlInvalida = new WhatsAppService('url-invalida-sem-http', 'segredo-evo', 'pedidos_prod');
+        $this->assertFalse($serviceUrlInvalida->isEnabled());
 
         // 5. Monitoramento proativo (whatsapp:check-connection): detecta transição true -> false e dispara alerta
         Cache::forever('whatsapp_last_known_state:pedidos_dev', true);
@@ -1224,5 +1230,95 @@ class PedidosOnlineTest extends TestCase
 
         $this->assertFalse(Cache::get('whatsapp_last_known_state:pedidos_dev'));
         Http::assertSent(fn ($request) => $request->url() === 'http://alerts.local/webhook');
+    }
+
+    public function test_asaas_pix_gera_qrcode_estatico_sem_cpf_e_confirma_via_webhook(): void
+    {
+        config([
+            'services.pix.driver' => 'asaas',
+            'services.asaas.env' => 'sandbox',
+            'services.asaas.api_key' => '$aact_chave_sandbox_teste',
+            'services.asaas.pix_address_key' => 'evp-chave-pix-asaas-123',
+            'services.asaas.webhook_token' => 'token-webhook-asaas-seguro',
+            'services.asaas.expiration_seconds' => 1800,
+        ]);
+
+        Http::fake([
+            'https://api-sandbox.asaas.com/v3/pix/qrCodes/static' => Http::response([
+                'id' => 'ASAASQR000000999888777',
+                'encodedImage' => 'iVBORw0KGgoAAAANSUhEUg==',
+                'payload' => '00020101021226990014br.gov.bcb.pix0136evp-chave-pix-asaas-1235204000053039865802BR6304ABCD',
+                'allowsMultiplePayments' => false,
+                'expirationDate' => now()->addMinutes(30)->format('Y-m-d H:i:s'),
+            ], 200),
+        ]);
+
+        $heineken = Produto::where('pro_slug', 'heineken-long-neck-330ml')->firstOrFail();
+        $centro = Bairro::where('bai_nome', 'Centro')->firstOrFail();
+
+        // 1. Finaliza pedido sem CPF -> gera QR Code Pix real no Asaas
+        $resp = $this->postJson('/api/pedidos', [
+            'cliente_nome' => 'Marcos Asaas',
+            'cliente_whatsapp' => '92981614980',
+            'tipo_entrega' => 'delivery',
+            'bairro_id' => $centro->id,
+            'endereco_rua' => 'Av. Djalma Batista',
+            'endereco_numero' => '400',
+            'forma_pagamento' => 'pix',
+            'confirmou_maioridade' => true,
+            'itens' => [
+                ['produto_id' => $heineken->id, 'quantidade' => 3],
+            ],
+        ])->assertCreated();
+
+        $pedido = Pedido::where('ped_codigo', $resp->json('codigo'))->firstOrFail();
+        $this->assertEquals('ASAASQR000000999888777', $pedido->ped_pix_txid);
+        $this->assertStringStartsWith('000201010212', (string) $pedido->ped_pix_payload);
+        $this->assertEquals('pendente', $pedido->ped_status_pagamento);
+
+        Http::assertSent(function ($request) use ($pedido) {
+            return $request->url() === 'https://api-sandbox.asaas.com/v3/pix/qrCodes/static'
+                && $request->hasHeader('access_token', '$aact_chave_sandbox_teste')
+                && $request->hasHeader('User-Agent')
+                && $request['addressKey'] === 'evp-chave-pix-asaas-123'
+                && $request['allowsMultiplePayments'] === false
+                && $request['externalReference'] === $pedido->ped_codigo;
+        });
+
+        // 2. Webhook rejeita token inválido (401)
+        $this->postJson('/api/webhooks/asaas', [
+            'event' => 'PAYMENT_RECEIVED',
+            'payment' => ['pixQrCodeId' => 'ASAASQR000000999888777'],
+        ], ['asaas-access-token' => 'token-errado'])->assertStatus(401);
+
+        // 3. Eventos não-confirmação (PAYMENT_CREATED) retornam 200 OK ignorados
+        $this->postJson('/api/webhooks/asaas', [
+            'event' => 'PAYMENT_CREATED',
+            'payment' => ['pixQrCodeId' => 'ASAASQR000000999888777'],
+        ], ['asaas-access-token' => 'token-webhook-asaas-seguro'])
+            ->assertOk()
+            ->assertJson(['ok' => true, 'ignorado' => true]);
+        $this->assertEquals('pendente', $pedido->fresh()->ped_status_pagamento);
+
+        // 4. Evento PAYMENT_RECEIVED válido confirma pagamento automaticamente
+        $this->postJson('/api/webhooks/asaas', [
+            'event' => 'PAYMENT_RECEIVED',
+            'payment' => [
+                'id' => 'pay_123456',
+                'pixQrCodeId' => 'ASAASQR000000999888777',
+                'externalReference' => $pedido->ped_codigo,
+            ],
+        ], ['asaas-access-token' => 'token-webhook-asaas-seguro'])
+            ->assertOk()
+            ->assertJsonPath('pedido.status_pagamento', 'pago');
+
+        $this->assertEquals('pago', $pedido->fresh()->ped_status_pagamento);
+        $this->assertNotNull($pedido->fresh()->ped_pago_em);
+
+        // 5. Em produção Asaas, tela de acompanhamento oculta botão demo de simulação Pix
+        config(['services.asaas.env' => 'production']);
+        $this->get("/pedido/{$pedido->ped_token_rastreio}")
+            ->assertOk()
+            ->assertDontSee('btnSimularWebhookPix');
     }
 }

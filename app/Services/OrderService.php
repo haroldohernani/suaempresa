@@ -409,6 +409,44 @@ class OrderService
         });
     }
 
+    /**
+     * Concilia pagamento Pix recebido de gateway externo (ex.: Asaas Webhook) por `ped_pix_txid` ou `ped_codigo`.
+     * Retorna `null` de forma segura caso o pagamento não pertença a nenhum pedido ativo.
+     */
+    public function confirmarPagamentoPixPorReferencia(?string $txid, ?string $codigoPedido): ?Pedido
+    {
+        $txid = $txid !== null ? trim($txid) : '';
+        $codigoPedido = $codigoPedido !== null ? trim($codigoPedido) : '';
+
+        if ($txid === '' && $codigoPedido === '') {
+            return null;
+        }
+
+        return DB::transaction(function () use ($txid, $codigoPedido): ?Pedido {
+            $pedido = null;
+
+            if ($txid !== '') {
+                $pedido = Pedido::where('ped_pix_txid', $txid)->lockForUpdate()->first();
+            }
+
+            if (! $pedido && $codigoPedido !== '') {
+                $pedido = Pedido::where('ped_codigo', $codigoPedido)->lockForUpdate()->first();
+            }
+
+            if (! $pedido || $pedido->ped_status === Pedido::STATUS_CANCELADO) {
+                return null;
+            }
+
+            if ($pedido->ped_status_pagamento !== 'pago') {
+                $pedido->ped_status_pagamento = 'pago';
+                $pedido->ped_pago_em = now();
+                $pedido->save();
+            }
+
+            return $pedido->fresh(['itens', 'bairro']);
+        });
+    }
+
     private function estornarEstoqueInterno(Pedido $pedido): void
     {
         if (! $pedido->ped_estoque_baixado) {

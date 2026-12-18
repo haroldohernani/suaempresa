@@ -496,3 +496,69 @@ eu sou leigo e você será o meu instrutor que terá que ser bem didático, bem 
 6- Se tiver alguma sugestão que seja escalável, liste estas sugestões. Mas só faça alterações após a minha análise
 7- Criar o arquivo vps.md com estes passo a passo
 << 10/12/2026 fim observação >>
+
+<< 16/12/2026 início observação >>
+1- Preciso implementar o pagamento através de Pix usando a plataforma asaas,
+onde possuo uma conta;
+2- Gerar o qrcode e link de copia e cola após o comprador finalizar o pedido;
+3- vou precisar que você oriente passo a passo como configurar;
+4- o que será preciso de informações que eu preciso ter do asaas
+5- as orientações do passo a passo gravar no Pix.md;
+5.1- Se houver alguma sugestão escalável pode fazer a sugestão;
+6- Não faça nenhuma alteração enquanto eu não autorizar;
+<< 16/12/2026 fim da observação >>
+
+<< 16/12/2026 descrição da alteração >>
+
+1. **Sincronização Local ↔ Produção VPS (WhatsApp Evolution API + `systemd` + Caminho `/var/www/suaempresa`):**
+   - Corrigido `WhatsAppService::isEnabled()` em `app/Services/WhatsAppService.php` substituindo `filter_var(..., FILTER_VALIDATE_URL)` (que no PHP rejeita hostnames Docker com underscore como `http://evolution_api:8080`) por validação regex compatível com hostnames internos Docker (`urlValida()`), mantendo proteção contra URLs inválidas.
+   - Atualizado `deploy/deploy.sh` para usar o caminho real do container na VPS (`/var/www/suaempresa`) como padrão e reiniciar automaticamente o serviço `suaempresa-worker` via `systemctl` após `queue:restart`.
+   - Atualizados `vps.md` e `whatsapp.md` com o caminho real `/var/www/suaempresa` e os comandos reais de operação/monitoramento (`suaempresa-worker.service`, `journalctl`, `queue:monitor`).
+   - Adicionado teste de regressão em `tests/Feature/PedidosOnlineTest.php` garantindo que `http://evolution_api:8080` seja sempre aceito por `WhatsAppService::isEnabled()`.
+
+2. **Integração Pix Oficial via Asaas API v3 (Modo 1 — Sem CPF via `/v3/pix/qrCodes/static`) + Guia `Pix.md`:**
+   - Adicionados blocos `pix` (`PIX_DRIVER=brcode|asaas`) e `asaas` em `config/services.php`, `.env` e `.env.example` (com alerta de aspas simples para a chave `$aact_...`).
+   - Criado `app/Services/AsaasPixService.php` implementando `PaymentGatewayInterface` via `Http` nativo do Laravel (headers `access_token` e `User-Agent`, `allowsMultiplePayments: false`, expiração configurável, valor fixo exato e `externalReference`), com rollback limpo em caso de erro de rede/API.
+   - Atualizado `app/Providers/AppServiceProvider.php` para alternar automaticamente entre `AsaasPixService` e `PixBrCodeService` conforme `PIX_DRIVER`.
+   - Criado `app/Http/Controllers/AsaasWebhookController.php`, rota `POST /api/webhooks/asaas` em `routes/api.php` e método `OrderService::confirmarPagamentoPixPorReferencia()` (validação via `asaas-access-token`, conciliação idempotente por `pixQrCodeId` / `externalReference` nos eventos `PAYMENT_RECEIVED` e `PAYMENT_CONFIRMED`).
+   - Atualizado `resources/views/loja/acompanhar.blade.php` para ocultar automaticamente o botão demo de simulação apenas quando `PIX_DRIVER=asaas` em `ASAAS_ENV=production`.
+   - Criado o guia passo a passo completo `Pix.md` na raiz do projeto (Sandbox, Produção em `h3.app.br`, Webhook e Troubleshooting) e adicionado teste automatizado em `tests/Feature/PedidosOnlineTest.php`.
+
+<< 16/12/2026 fim da alteração >>
+
+<< 17/12/2026 início observação >>
+1- Chave de API: h3asaasapi
+1.1- Chave cadastrada: [CHAVE_PIX_PRODUCAO_OCULTADA]
+1.2- Tipo de chave: aleatória
+
+2- Nome do Webhook no ASAAS: h3asaaswebhook
+2.1- URL do Webhook: https://h3.app.br/api/webhooks/asaas
+2.2- E-mail: hhernani@gmail.com
+2.3- Token de autenticação: [TOKEN_WEBHOOK_PRODUCAO_OCULTADO]
+2.4- Chaves de API: '[CHAVE_API_PRODUCAO_OCULTADA]'
+2.4- Tipo de Envio: Não sequencial
+
+No sandbox da asaas Webhook:
+* Nome do Webhook: Pedidos Online H3 - Pix
+* Url do Webhook: https://h3.app.br/api/webhooks/asaas
+* Email: hhernani@gmail.com
+1- Minhas Chaves: [CHAVE_PIX_SANDBOX_OCULTADA]
+1.2- Chaves de Api: 
+'[CHAVE_API_SANDBOX_OCULTADA]'
+1.3 Token de autenticação: [TOKEN_WEBHOOK_SANDBOX_OCULTADO]
+
+* Faça um teste simulando uma venda e sendo dado baixa via sandbox;
+* mostre passo a passo como fazer;
+* Não sei como fazer esse teste me ajuda;
+<< 17/12/2026 fim observação >>
+
+<< 17/12/2026 descrição da alteração >>
+
+1. **Configuração Asaas Sandbox Local + Isolamento de Testes + Proteção de Credenciais:**
+   - Configurado o `.env` local exclusivamente com as credenciais do **Asaas Sandbox** (`PIX_DRIVER=asaas`, `ASAAS_ENV=sandbox`, `ASAAS_API_KEY` protegida entre aspas simples, chave Pix EVP Sandbox e `ASAAS_WEBHOOK_TOKEN` Sandbox). Credenciais de produção não foram gravadas no `.env` local.
+   - Ocultadas todas as chaves de API, chaves Pix e tokens de Webhook (Produção e Sandbox) coladas em `observacoes.md` para evitar vazamento ao subir para o GitHub.
+   - Adicionadas as variáveis `<env name="PIX_DRIVER" value="brcode"/>` e `<env name="WHATSAPP_ENABLED" value="false"/>` em `phpunit.xml` para garantir que `php artisan test` permaneça 100% determinístico e offline independentemente da configuração do `.env` local.
+   - Atualizado `Pix.md` (Seção 3.1) com o guia passo a passo completo para simular uma venda e validar a baixa automática via Webhook no Sandbox (local e VPS `h3.app.br`).
+   - Executado teste real ponta a ponta contra `https://api-sandbox.asaas.com/v3/pix/qrCodes/static`: gerado o pedido `#PED-OLQZU` (R$ 0,20) com TXID oficial do Asaas (`HAROLDOH00000002701583ASA`) e EMV Pix Copia e Cola real, validado bloqueio de token inválido no Webhook (`HTTP 401`) e validada baixa automática via `POST /api/webhooks/asaas` (`PAYMENT_RECEIVED` → `HTTP 200`, `pendente` → `pago`).
+
+<< 17/12/2026 fim da alteração >>

@@ -96,8 +96,8 @@ docker inspect -f '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end
 
    Você verá algo parecido com:
    `/home/usuario/projetos -> /var/www/html` (ou `/var/www`).
-   - Se mostrar `.../projetos -> /var/www/html`, então dentro do container `flex-php8` o seu projeto fica em **`/var/www/html/suaempresa`**.
-   - Se o caminho de destino for diferente (por exemplo `/var/www/suaempresa`), basta usar esse caminho no lugar de `/var/www/html/suaempresa` nos comandos abaixo!
+   - Se mostrar `.../projetos -> /var/www/html`, então dentro do container `flex-php8` o seu projeto fica em **`/var/www/suaempresa`**.
+   - Se o caminho de destino for diferente (por exemplo `/var/www/suaempresa`), basta usar esse caminho no lugar de `/var/www/suaempresa` nos comandos abaixo!
 
 ---
 
@@ -174,12 +174,12 @@ Para salvar no `nano`: pressione **`Ctrl + O`**, depois **`Enter`**, e para sair
 
 ## Etapa 4 — Instalar dependências, compilar o Vite, criar tabelas e permissões
 
-Execute os comandos abaixo na VPS (substitua `/var/www/html/suaempresa` caso o `docker inspect` da Etapa 2 tenha mostrado outro caminho interno):
+Execute os comandos abaixo na VPS (substitua `/var/www/suaempresa` caso o `docker inspect` da Etapa 2 tenha mostrado outro caminho interno):
 
 ### 4.1. Instalar pacotes PHP (Composer) e gerar a chave `APP_KEY`
 ```bash
-docker exec -w /var/www/html/suaempresa flex-php8 composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
-docker exec -w /var/www/html/suaempresa flex-php8 php artisan key:generate --force
+docker exec -w /var/www/suaempresa flex-php8 composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
+docker exec -w /var/www/suaempresa flex-php8 php artisan key:generate --force
 ```
 
 ### 4.2. Compilar o CSS e JavaScript (Vite)
@@ -197,11 +197,11 @@ Como a pasta `public/build` não sobe para o GitHub, geramos os arquivos otimiza
 
 ### 4.3. Criar as tabelas no MariaDB, dados iniciais, link de imagens e permissões Linux
 ```bash
-docker exec -w /var/www/html/suaempresa flex-php8 php artisan migrate --force
-docker exec -w /var/www/html/suaempresa flex-php8 php artisan db:seed --force
-docker exec -w /var/www/html/suaempresa flex-php8 php artisan storage:link
-docker exec -w /var/www/html/suaempresa flex-php8 sh -c "chown -R www-data:www-data storage bootstrap/cache && chmod -R 775 storage bootstrap/cache"
-docker exec -w /var/www/html/suaempresa flex-php8 php artisan optimize
+docker exec -w /var/www/suaempresa flex-php8 php artisan migrate --force
+docker exec -w /var/www/suaempresa flex-php8 php artisan db:seed --force
+docker exec -w /var/www/suaempresa flex-php8 php artisan storage:link
+docker exec -w /var/www/suaempresa flex-php8 sh -c "chown -R www-data:www-data storage bootstrap/cache && chmod -R 775 storage bootstrap/cache"
+docker exec -w /var/www/suaempresa flex-php8 php artisan optimize
 ```
 
 > **Atenção:** o comando `php artisan db:seed --force` cria o usuário inicial `admin@emporioexpress.com.br` (`admin123`) e a loja inicial. **Assim que fizer o primeiro login em `https://h3.app.br/login`, vá em `Operação → Usuários & Permissões` e troque imediatamente a senha padrão do Administrador (e do Atendente)!**
@@ -211,11 +211,11 @@ docker exec -w /var/www/html/suaempresa flex-php8 php artisan optimize
 
 ## Etapa 5 — Configurar o domínio `h3.app.br` no Caddy (`docker-flex-caddy-1`)
 
-Abra o arquivo `Caddyfile` usado pelo seu container `docker-flex-caddy-1` e adicione o bloco abaixo apontando para a pasta **`public`** do Laravel (ajuste `/var/www/html/suaempresa/public` se o mapeamento interno do seu Caddy/PHP usar outro prefixo):
+Abra o arquivo `Caddyfile` usado pelo seu container `docker-flex-caddy-1` e adicione o bloco abaixo apontando para a pasta **`public`** do Laravel (ajuste `/var/www/suaempresa/public` se o mapeamento interno do seu Caddy/PHP usar outro prefixo):
 
 ```caddy
 h3.app.br {
-    root * /var/www/html/suaempresa/public
+    root * /var/www/suaempresa/public
     encode gzip zstd
 
     php_fastcgi flex-php8:9000
@@ -294,7 +294,7 @@ curl -X GET http://127.0.0.1:8080/instance/connect/pedidos_prod \
 7. Teste a comunicação **de dentro do container `flex-php8`** até o `evolution_api`:
 
 ```bash
-docker exec -w /var/www/html/suaempresa flex-php8 php artisan whatsapp:check-connection
+docker exec -w /var/www/suaempresa flex-php8 php artisan whatsapp:check-connection
 ```
 
    Resultado esperado:
@@ -320,7 +320,7 @@ Para que as mensagens dos pedidos sejam enviadas automaticamente 24h por dia, o 
   ```bash
   sudo nano /etc/systemd/system/suaempresa-worker.service
   ```
-  Cole o conteúdo abaixo (ajuste `/var/www/html/suaempresa` se necessário):
+  Cole o conteúdo abaixo (ajuste `/var/www/suaempresa` se necessário):
   ```ini
   [Unit]
   Description=Laravel Queue Worker (WhatsApp) — suaempresa
@@ -328,9 +328,12 @@ Para que as mensagens dos pedidos sejam enviadas automaticamente 24h por dia, o 
   Requires=docker.service
 
   [Service]
+  Type=simple
+  User=root
   Restart=always
   RestartSec=5
-  ExecStart=/usr/bin/docker exec -w /var/www/html/suaempresa flex-php8 php artisan queue:work --queue=whatsapp,default --sleep=3 --tries=24 --max-time=3600
+  ExecStart=/usr/bin/docker exec -w /var/www/suaempresa flex-php8 php artisan queue:work --queue=whatsapp,default --sleep=3 --tries=24 --max-time=3600
+  ExecStop=/usr/bin/docker exec -w /var/www/suaempresa flex-php8 php artisan queue:restart
 
   [Install]
   WantedBy=multi-user.target
@@ -349,11 +352,11 @@ Abra o agendador (`crontab`) da VPS:
 crontab -e
 ```
 
-Adicione estas 2 linhas no final (ajuste `/var/www/html/suaempresa` e a senha do MariaDB):
+Adicione estas 2 linhas no final (ajuste `/var/www/suaempresa` e a senha do MariaDB):
 
 ```cron
 # 1. Scheduler do Laravel (verifica conexão do WhatsApp a cada 5 minutos)
-* * * * * docker exec -w /var/www/html/suaempresa flex-php8 php artisan schedule:run >> /dev/null 2>&1
+* * * * * docker exec -w /var/www/suaempresa flex-php8 php artisan schedule:run >> /dev/null 2>&1
 
 # 2. Backup diário do banco pedidosonline às 03:00 (mantém últimos 7 dias)
 0 3 * * * mkdir -p ~/backups && docker exec flex-mariadb mariadb-dump -u root -p'SENHA_MARIADB' pedidosonline | gzip > ~/backups/pedidosonline_$(date +\%F).sql.gz && find ~/backups -name "pedidosonline_*.sql.gz" -mtime +7 -delete
@@ -388,7 +391,7 @@ Sempre que você fizer uma nova alteração ou melhoria aqui no seu computador:
    6. `php artisan optimize:clear && php artisan optimize` (atualiza caches)
    7. `php artisan queue:restart` (reinicia o worker do WhatsApp com o código novo!)
 
-   *(Se o caminho interno no `flex-php8` for diferente de `/var/www/html/suaempresa`, rode assim:)*
+   *(Se o caminho interno no `flex-php8` for diferente de `/var/www/suaempresa`, rode assim:)*
    ```bash
    CONTAINER_APP_DIR=/caminho/interno/suaempresa bash deploy/deploy.sh
    ```

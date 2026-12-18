@@ -7,6 +7,7 @@ use App\Jobs\NotificarStatusPedidoWhatsAppJob;
 use App\Models\ConfiguracaoLoja;
 use App\Models\Pedido;
 use App\Observers\PedidoObserver;
+use App\Services\AsaasPixService;
 use App\Services\LojaContext;
 use App\Services\PixBrCodeService;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -19,7 +20,11 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->app->bind(PaymentGatewayInterface::class, PixBrCodeService::class);
+        $this->app->bind(PaymentGatewayInterface::class, function ($app) {
+            return config('services.pix.driver', 'brcode') === 'asaas'
+                ? $app->make(AsaasPixService::class)
+                : $app->make(PixBrCodeService::class);
+        });
         $this->app->singleton(LojaContext::class);
     }
 

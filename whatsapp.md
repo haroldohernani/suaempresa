@@ -105,14 +105,21 @@ curl.exe -X POST "http://127.0.0.1:8080/message/sendText/pedidos_dev" `
   -d "{\"number\": \"559281614980\", \"text\": \"Teste direto Evolution API\"}"
 ```
 
-### Produção (VPS Hostinger)
-- **Worker (Supervisor):** ver `deploy/whatsapp/producao/supervisor-whatsapp.conf`
+### Produção (VPS Hostinger — `/var/www/suaempresa` no container `flex-php8`)
+- **Worker 24/7 (`systemd` — `suaempresa-worker.service`):**
   ```bash
-  php artisan queue:work --queue=whatsapp,default --sleep=3 --tries=24 --max-time=3600
+  sudo systemctl status suaempresa-worker
+  sudo systemctl restart suaempresa-worker
+  sudo journalctl -u suaempresa-worker -f
   ```
-- **Scheduler (Cron):**
+- **Monitorar tamanho da fila e saúde da conexão:**
+  ```bash
+  docker exec -w /var/www/suaempresa flex-php8 php artisan queue:monitor whatsapp,default
+  docker exec -w /var/www/suaempresa flex-php8 php artisan whatsapp:check-connection
+  ```
+- **Scheduler (Cron no host da VPS):**
   ```cron
-  * * * * * cd /var/www/html && php artisan schedule:run >> /dev/null 2>&1
+  * * * * * docker exec -w /var/www/suaempresa flex-php8 php artisan schedule:run >> /dev/null 2>&1
   ```
 
 ---

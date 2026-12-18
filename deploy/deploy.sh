@@ -7,14 +7,14 @@
 #   bash deploy/deploy.sh
 #
 # Variáveis opcionais caso o nome do container ou caminho interno mudem:
-#   PHP_CONTAINER=flex-php8 CONTAINER_APP_DIR=/var/www/html/suaempresa bash deploy/deploy.sh
+#   PHP_CONTAINER=flex-php8 CONTAINER_APP_DIR=/var/www/suaempresa bash deploy/deploy.sh
 # ==============================================================================
 
 set -euo pipefail
 
 PHP_CONTAINER="${PHP_CONTAINER:-flex-php8}"
 HOST_APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CONTAINER_APP_DIR="${CONTAINER_APP_DIR:-/var/www/html/suaempresa}"
+CONTAINER_APP_DIR="${CONTAINER_APP_DIR:-/var/www/suaempresa}"
 
 echo "============================================================"
 echo "  Iniciando atualização de produção — suaempresa (h3.app.br)"
@@ -64,9 +64,12 @@ docker exec -w "${CONTAINER_APP_DIR}" "${PHP_CONTAINER}" sh -c \
   "php artisan optimize:clear && php artisan optimize"
 
 echo ""
-echo "[7/7] Sinalizando reinício seguro dos workers da fila (queue:restart)..."
+echo "[7/7] Reiniciando worker da fila WhatsApp (queue:restart + systemd)..."
 docker exec -w "${CONTAINER_APP_DIR}" "${PHP_CONTAINER}" \
   php artisan queue:restart
+if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files suaempresa-worker.service >/dev/null 2>&1; then
+  sudo systemctl restart suaempresa-worker || systemctl restart suaempresa-worker || true
+fi
 
 echo ""
 echo "============================================================"
